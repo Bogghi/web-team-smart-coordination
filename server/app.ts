@@ -9,6 +9,8 @@ export let db: Client = createClient({
 });
 export const useDb = (c: Client) => { db = c; ready = undefined; };
 
+export const COLORS = ["cyan", "magenta", "yellow"];
+
 let ready: Promise<unknown> | undefined;
 const init = () => (ready ??= db.batch([
   `CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY, email TEXT UNIQUE NOT NULL, name TEXT NOT NULL, pw TEXT NOT NULL)`,
@@ -16,7 +18,10 @@ const init = () => (ready ??= db.batch([
   // No row = in office (default). Only deviations are stored.
   `CREATE TABLE IF NOT EXISTS presence (user_id INTEGER NOT NULL REFERENCES users(id), day TEXT NOT NULL,
      status TEXT NOT NULL CHECK (status IN ('smart','off')), PRIMARY KEY (user_id, day))`,
-], "write"));
+], "write").then(() =>
+  // Added after launch: ALTER is the only way to reach existing DBs. SQLite has no ADD COLUMN IF NOT EXISTS.
+  db.execute(`ALTER TABLE users ADD COLUMN color TEXT NOT NULL DEFAULT 'cyan' CHECK (color IN (${COLORS.map((c) => `'${c}'`)}))`)
+    .catch((e) => { if (!String(e).includes("duplicate column")) throw e; })));
 
 const json = (data: unknown, status = 200, headers: Record<string, string> = {}) =>
   new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json", ...headers } });
@@ -121,6 +126,12 @@ export async function handle(req: Request): Promise<Response> {
 
   if (route === "GET /api/me") return json({ id: user.id, email: user.email, name: user.name });
 
+  if (route === "PUT /api/me") {
+    if (!COLORS.includes(body.color)) return err("Colore non valido");
+    await db.execute({ sql: "UPDATE users SET color = ? WHERE id = ?", args: [body.color, user.id] });
+    return json({ ok: true });
+  }
+
   if (route === "POST /api/logout") {
     await db.execute({ sql: "DELETE FROM sessions WHERE token = ?", args: [user.token] });
     return json({ ok: true }, 200, { "set-cookie": "sid=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0" });
@@ -129,7 +140,7 @@ export async function handle(req: Request): Promise<Response> {
   if (route === "GET /api/presence") {
     const from = url.searchParams.get("from") ?? "", to = url.searchParams.get("to") ?? "";
     const [users, entries] = await db.batch([
-      "SELECT id, name FROM users ORDER BY name",
+      "SELECT id, name, color FROM users ORDER BY name",
       { sql: "SELECT user_id, day, status FROM presence WHERE day BETWEEN ? AND ?", args: [from, to] },
     ], "read");
     return json({ users: users!.rows, entries: entries!.rows, maxSmart: MAX_SMART_PER_MONTH });

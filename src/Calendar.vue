@@ -3,6 +3,8 @@ import { ref, computed, watch } from "vue";
 import { api } from "./api";
 
 type Status = "office" | "smart" | "off";
+type Color = "cyan" | "magenta" | "yellow";
+type User = { id: number; name: string; color: Color };
 const props = defineProps<{ me: { id: number; name: string } }>();
 defineEmits<{ logout: [] }>();
 
@@ -12,7 +14,7 @@ const today = iso(new Date());
 
 const month = ref(new Date(new Date().getFullYear(), new Date().getMonth(), 1));
 const selected = ref(today);
-const users = ref<{ id: number; name: string }[]>([]);
+const users = ref<User[]>([]);
 const entries = ref<{ user_id: number; day: string; status: Status }[]>([]);
 const error = ref("");
 const maxSmart = ref(10); // overwritten by the server's limit on load
@@ -39,7 +41,7 @@ async function load() {
 }
 watch(month, load, { immediate: true });
 
-const nameOf = (id: number) => users.value.find((u) => u.id === id)?.name ?? "?";
+const userOf = (id: number): User => users.value.find((u) => u.id === id) ?? { id, name: "?", color: "cyan" };
 const isWeekend = (day: string) => [0, 6].includes(new Date(day + "T00:00").getDay());
 
 function info(day: string) {
@@ -49,8 +51,8 @@ function info(day: string) {
   const office = users.value.filter((u) => !away.has(u.id));
   return {
     office,
-    smart: list.filter((e) => e.status === "smart").map((e) => nameOf(e.user_id)),
-    off: list.filter((e) => e.status === "off").map((e) => nameOf(e.user_id)),
+    smart: list.filter((e) => e.status === "smart").map((e) => userOf(e.user_id)),
+    off: list.filter((e) => e.status === "off").map((e) => userOf(e.user_id)),
     mine,
     // Smart is bookable if someone other than me stays in the office.
     canSmart: mine === "smart" || office.some((u) => u.id !== props.me.id),
@@ -86,6 +88,18 @@ function goToday() {
 function pick(d: Date) {
   selected.value = iso(d);
   if (d.getMonth() !== month.value.getMonth()) month.value = new Date(d.getFullYear(), d.getMonth(), 1);
+}
+
+// Full class strings so Tailwind can see them. Filled = smart, outlined = absent.
+const palette: Record<Color, { label: string; dot: string; ring: string; chip: string }> = {
+  cyan: { label: "Ciano", dot: "bg-cyan-500", ring: "ring-cyan-500", chip: "bg-cyan-100 text-cyan-900" },
+  magenta: { label: "Magenta", dot: "bg-fuchsia-500", ring: "ring-fuchsia-500", chip: "bg-fuchsia-100 text-fuchsia-900" },
+  yellow: { label: "Giallo", dot: "bg-yellow-400", ring: "ring-yellow-400", chip: "bg-yellow-100 text-yellow-900" },
+};
+const myColor = computed(() => userOf(props.me.id).color);
+async function setColor(color: Color) {
+  await api("me", "PUT", { color });
+  await load();
 }
 
 const statusBtn: Record<Status, { label: string; cls: string }> = {
@@ -129,8 +143,8 @@ const statusBtn: Record<Status, { label: string; cls: string }> = {
               <!-- Mobile: Google-Calendar-style dots -->
               <div class="flex flex-wrap justify-center gap-0.5 sm:hidden">
                 <span v-if="info(iso(d)).office.length === 0" class="size-1.5 rounded-full bg-red-500" />
-                <span v-for="n in info(iso(d)).smart" :key="n" class="size-1.5 rounded-full bg-sky-500" />
-                <span v-for="n in info(iso(d)).off" :key="n" class="size-1.5 rounded-full bg-gray-400" />
+                <span v-for="u in info(iso(d)).smart" :key="u.id" class="size-1.5 rounded-full" :class="palette[u.color].dot" />
+                <span v-for="u in info(iso(d)).off" :key="u.id" class="size-1.5 rounded-full ring-1 ring-inset" :class="palette[u.color].ring" />
               </div>
               <!-- Desktop: chips -->
               <div class="hidden space-y-0.5 text-xs sm:block">
@@ -138,8 +152,8 @@ const statusBtn: Record<Status, { label: string; cls: string }> = {
                   :class="info(iso(d)).office.length ? 'bg-brand-100 text-brand-800' : 'bg-red-100 text-red-700'">
                   🏢 {{ info(iso(d)).office.length }} in ufficio
                 </div>
-                <div v-for="n in info(iso(d)).smart" :key="n" class="truncate rounded bg-sky-100 px-1.5 py-0.5 text-sky-800">🏠 {{ n }}</div>
-                <div v-for="n in info(iso(d)).off" :key="n" class="truncate rounded bg-gray-100 px-1.5 py-0.5 text-gray-600">✈️ {{ n }}</div>
+                <div v-for="u in info(iso(d)).smart" :key="u.id" class="truncate rounded px-1.5 py-0.5" :class="palette[u.color].chip">🏠 {{ u.name }}</div>
+                <div v-for="u in info(iso(d)).off" :key="u.id" class="truncate rounded bg-white px-1.5 py-0.5 text-gray-700 ring-1 ring-inset" :class="palette[u.color].ring">✈️ {{ u.name }}</div>
               </div>
             </template>
           </button>
@@ -160,6 +174,14 @@ const statusBtn: Record<Status, { label: string; cls: string }> = {
           <p v-if="smartLeft === 2" role="status">⚠️ Attenzione: ti restano solo 2 giorni di smart.</p>
           <p v-else-if="smartLeft === 1" role="status">⚠️ Attenzione: ti resta un solo giorno di smart!</p>
           <p v-else-if="smartLeft <= 0" role="status">Hai esaurito i giorni di smart del mese.</p>
+        </div>
+
+        <!-- Own color -->
+        <div class="mb-4 flex items-center gap-2 text-sm text-gray-700" role="radiogroup" aria-label="Il tuo colore">
+          <span class="mr-auto">Il tuo colore</span>
+          <button v-for="(c, key) in palette" :key="key" @click="setColor(key)" role="radio" :aria-checked="myColor === key"
+            :title="c.label" :aria-label="c.label"
+            class="size-7 rounded-full ring-offset-2 ring-offset-gray-50" :class="[c.dot, myColor === key ? 'ring-2 ring-gray-800' : 'opacity-60 hover:opacity-100']" />
         </div>
 
         <h2 class="text-lg font-semibold capitalize">
@@ -187,16 +209,16 @@ const statusBtn: Record<Status, { label: string; cls: string }> = {
           <dl class="mt-6 space-y-4 text-sm">
             <div>
               <dt class="font-medium text-brand-700">🏢 In ufficio ({{ sel.office.length }})</dt>
-              <dd v-for="u in sel.office" :key="u.id" class="ml-6">{{ u.name }}</dd>
+              <dd v-for="u in sel.office" :key="u.id" class="ml-6 flex items-center gap-2"><span class="size-2 rounded-full" :class="palette[u.color].dot" />{{ u.name }}</dd>
               <dd v-if="!sel.office.length" class="ml-6 text-red-600">Nessuno!</dd>
             </div>
             <div v-if="sel.smart.length">
-              <dt class="font-medium text-sky-700">🏠 Smart ({{ sel.smart.length }})</dt>
-              <dd v-for="n in sel.smart" :key="n" class="ml-6">{{ n }}</dd>
+              <dt class="font-medium text-gray-700">🏠 Smart ({{ sel.smart.length }})</dt>
+              <dd v-for="u in sel.smart" :key="u.id" class="ml-6 flex items-center gap-2"><span class="size-2 rounded-full" :class="palette[u.color].dot" />{{ u.name }}</dd>
             </div>
             <div v-if="sel.off.length">
               <dt class="font-medium text-gray-600">✈️ Assenti ({{ sel.off.length }})</dt>
-              <dd v-for="n in sel.off" :key="n" class="ml-6">{{ n }}</dd>
+              <dd v-for="u in sel.off" :key="u.id" class="ml-6 flex items-center gap-2"><span class="size-2 rounded-full ring-1 ring-inset" :class="palette[u.color].ring" />{{ u.name }}</dd>
             </div>
           </dl>
         </template>

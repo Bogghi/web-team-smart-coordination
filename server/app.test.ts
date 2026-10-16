@@ -48,3 +48,24 @@ test("max 10 smart days per month", async () => {
   expect((await call("PUT", "/api/presence", { day: nov[0], status: "office" }, a)).status).toBe(200);
   expect((await call("PUT", "/api/presence", { day: nov[10], status: "smart" }, a)).status).toBe(200);         // freed a slot
 });
+
+test("user color: default cyan, changeable, validated", async () => {
+  const a = (await call("POST", "/api/login", { email: "anna@team.it", password: "password1" })).headers.get("set-cookie")!.split(";")[0]!;
+  const colorOf = async () => (await (await call("GET", "/api/presence?from=x&to=x", undefined, a)).json()).users.find((u: any) => u.name === "anna").color;
+  expect(await colorOf()).toBe("cyan");
+  expect((await call("PUT", "/api/me", { color: "magenta" }, a)).status).toBe(200);
+  expect(await colorOf()).toBe("magenta");
+  expect((await call("PUT", "/api/me", { color: "red" }, a)).status).toBe(400);
+});
+
+test("color column is added to a pre-existing users table", async () => {
+  const old = createClient({ url: ":memory:" });
+  await old.execute("CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT UNIQUE NOT NULL, name TEXT NOT NULL, pw TEXT NOT NULL)");
+  await old.execute("INSERT INTO users (email, name, pw) VALUES ('old@team.it', 'old', 'x:y')");
+  useDb(old);
+  await call("GET", "/api/me"); // triggers init
+  await call("GET", "/api/me"); // second init must not fail on the existing column
+  useDb(old);
+  expect((await call("GET", "/api/me")).status).toBe(401);
+  expect((await old.execute("SELECT color FROM users")).rows[0]!.color).toBe("cyan");
+});
