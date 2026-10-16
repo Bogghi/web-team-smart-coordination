@@ -21,7 +21,7 @@ bun test -t "smart booking"      # single test by name
   - Dev: a Vite plugin in `vite.config.ts` adapts Node req/res to `handle`.
   - Tests: `server/app.test.ts` calls `handle` directly with an in-memory DB via `useDb(createClient({ url: ":memory:" }))`.
 - **DB**: `@libsql/client`; `file:local.db` locally, Turso via `TURSO_DATABASE_URL`/`TURSO_AUTH_TOKEN` in prod. Schema is created lazily on first request (`init()`); later columns are added with `ALTER TABLE` and the "duplicate column" error swallowed (no migrations framework).
-- **Presence model**: only deviations are stored (`presence` rows with `smart`/`off`); no row = in office. Rules (last-person-in-office, `MAX_SMART_PER_MONTH`) are enforced in a single SQL statement in `setPresence` so concurrent bookings can't race — keep checks inside that statement.
+- **Presence model**: only deviations are stored (`presence` rows with `smart`/`off`); no row = in office. Rules (last-person-of-the-team-in-office — `users.team`, self-declared free text, `''` = no team — `MAX_SMART_PER_MONTH`) are enforced in a single SQL statement in `setPresence` so concurrent bookings can't race — keep checks inside that statement.
 - **Auth**: custom email/password (scrypt) with `sid` cookie sessions in the `sessions` table; optional `ALLOWED_EMAIL_DOMAIN` restricts signup.
 - **Frontend**: `src/` Vue 3 SPA (`App.vue`, `Calendar.vue`, `Login.vue`, `ThemeToggle.vue`); `src/api.ts` is the fetch wrapper. Dark mode default, toggle stored in localStorage. Per-user color from `COLORS` in `server/app.ts`.
 

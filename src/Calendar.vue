@@ -5,7 +5,7 @@ import ThemeToggle from "./ThemeToggle.vue";
 
 type Status = "office" | "smart" | "off";
 type Color = "cyan" | "magenta" | "yellow";
-type User = { id: number; name: string; color: Color };
+type User = { id: number; name: string; color: Color; team: string };
 const props = defineProps<{ me: { id: number; name: string } }>();
 defineEmits<{ logout: [] }>();
 
@@ -42,8 +42,14 @@ async function load() {
 }
 watch(month, load, { immediate: true });
 
-const userOf = (id: number): User => users.value.find((u) => u.id === id) ?? { id, name: "?", color: "cyan" };
+const userOf = (id: number): User => users.value.find((u) => u.id === id) ?? { id, name: "?", color: "cyan", team: "" };
 const isWeekend = (day: string) => [0, 6].includes(new Date(day + "T00:00").getDay());
+
+// Teams match case-insensitively, like the server's COLLATE NOCASE.
+const sameTeam = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+const myTeam = computed(() => userOf(props.me.id).team);
+const teams = computed(() => [...new Map(users.value.map((u) => [u.team.toLowerCase(), u.team])).values()]);
+const teamLabel = (t: string) => t || "senza team";
 
 function info(day: string) {
   const list = entries.value.filter((e) => e.day === day);
@@ -55,8 +61,10 @@ function info(day: string) {
     smart: list.filter((e) => e.status === "smart").map((e) => userOf(e.user_id)),
     off: list.filter((e) => e.status === "off").map((e) => userOf(e.user_id)),
     mine,
-    // Smart is bookable if someone other than me stays in the office.
-    canSmart: mine === "smart" || office.some((u) => u.id !== props.me.id),
+    // Teams with nobody in the office.
+    uncovered: teams.value.filter((t) => !office.some((u) => sameTeam(u.team, t))),
+    // Smart is bookable if someone else from my team stays in the office.
+    canSmart: mine === "smart" || office.some((u) => u.id !== props.me.id && sameTeam(u.team, myTeam.value)),
   };
 }
 const sel = computed(() => info(selected.value));
@@ -98,8 +106,9 @@ const palette: Record<Color, { label: string; dot: string; ring: string; chip: s
   yellow: { label: "Giallo", dot: "bg-yellow-400", ring: "ring-yellow-400", chip: "bg-yellow-100 dark:bg-yellow-500/25 text-yellow-900 dark:text-yellow-100" },
 };
 const myColor = computed(() => userOf(props.me.id).color);
-async function setColor(color: Color) {
-  await api("me", "PUT", { color });
+async function updateMe(patch: { color?: Color; team?: string }) {
+  error.value = "";
+  await api("me", "PUT", patch).catch((e) => (error.value = e.message));
   await load();
 }
 
@@ -144,14 +153,14 @@ const statusBtn: Record<Status, { label: string; cls: string }> = {
             <template v-if="!isWeekend(iso(d)) && users.length">
               <!-- Mobile: Google-Calendar-style dots -->
               <div class="flex flex-wrap justify-center gap-0.5 sm:hidden">
-                <span v-if="info(iso(d)).office.length === 0" class="size-1.5 rounded-full bg-red-500" />
+                <span v-if="info(iso(d)).uncovered.length" class="size-1.5 rounded-full bg-red-500" />
                 <span v-for="u in info(iso(d)).smart" :key="u.id" class="size-1.5 rounded-full" :class="palette[u.color].dot" />
                 <span v-for="u in info(iso(d)).off" :key="u.id" class="size-1.5 rounded-full ring-1 ring-inset" :class="palette[u.color].ring" />
               </div>
               <!-- Desktop: chips -->
               <div class="hidden space-y-0.5 text-xs sm:block">
                 <div class="truncate rounded px-1.5 py-0.5"
-                  :class="info(iso(d)).office.length ? 'bg-brand-100 dark:bg-brand-900 text-brand-800 dark:text-brand-200' : 'bg-red-100 dark:bg-red-950 text-red-700 dark:text-red-300'">
+                  :class="!info(iso(d)).uncovered.length ? 'bg-brand-100 dark:bg-brand-900 text-brand-800 dark:text-brand-200' : 'bg-red-100 dark:bg-red-950 text-red-700 dark:text-red-300'">
                   🏢 {{ info(iso(d)).office.length }} in ufficio
                 </div>
                 <div v-for="u in info(iso(d)).smart" :key="u.id" class="truncate rounded px-1.5 py-0.5" :class="palette[u.color].chip">🏠 {{ u.name }}</div>
@@ -181,10 +190,21 @@ const statusBtn: Record<Status, { label: string; cls: string }> = {
         <!-- Own color -->
         <div class="mb-4 flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300" role="radiogroup" aria-label="Il tuo colore">
           <span class="mr-auto">Il tuo colore</span>
-          <button v-for="(c, key) in palette" :key="key" @click="setColor(key)" role="radio" :aria-checked="myColor === key"
+          <button v-for="(c, key) in palette" :key="key" @click="updateMe({ color: key })" role="radio" :aria-checked="myColor === key"
             :title="c.label" :aria-label="c.label"
             class="size-7 rounded-full ring-offset-2 ring-offset-gray-50 dark:ring-offset-gray-950" :class="[c.dot, myColor === key ? 'ring-2 ring-gray-800 dark:ring-gray-100' : 'opacity-60 hover:opacity-100']" />
         </div>
+
+        <!-- Own team: pick an existing one or type a new name -->
+        <label class="mb-1 flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
+          <span class="mr-auto">Il tuo team</span>
+          <input list="teams" :value="myTeam" maxlength="40" placeholder="Scegli o crea"
+            @change="updateMe({ team: ($event.target as HTMLInputElement).value })"
+            class="w-40 rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-900 px-2 py-1 outline-none focus:border-brand-600" />
+          <datalist id="teams"><option v-for="t in teams.filter(Boolean)" :key="t" :value="t" /></datalist>
+        </label>
+        <p v-if="!myTeam" class="mb-4 text-xs text-amber-700 dark:text-amber-300">Indica il tuo team: la regola "almeno uno in ufficio" vale per ogni team.</p>
+        <div v-else class="mb-4" />
 
         <h2 class="text-lg font-semibold capitalize">
           {{ new Date(selected + "T00:00").toLocaleDateString("it-IT", { weekday: "long", day: "numeric", month: "long" }) }}
@@ -193,7 +213,7 @@ const statusBtn: Record<Status, { label: string; cls: string }> = {
         <p v-if="isWeekend(selected)" class="mt-2 text-sm text-gray-500 dark:text-gray-400">Weekend, ufficio chiuso.</p>
         <template v-else>
           <p class="mt-1 text-sm" :class="sel.canSmart && !quotaReached ? 'text-brand-700 dark:text-brand-300' : 'text-red-600 dark:text-red-400'">
-            {{ !sel.canSmart ? "✗ Non prenotabile in smart: resteresti l'unico in ufficio"
+            {{ !sel.canSmart ? "✗ Non prenotabile in smart: resteresti l'unico del tuo team in ufficio"
               : quotaReached ? "✗ Non prenotabile in smart: giorni del mese esauriti"
               : "✓ Prenotabile in smart" }}
           </p>
@@ -211,8 +231,8 @@ const statusBtn: Record<Status, { label: string; cls: string }> = {
           <dl class="mt-6 space-y-4 text-sm">
             <div>
               <dt class="font-medium text-brand-700 dark:text-brand-300">🏢 In ufficio ({{ sel.office.length }})</dt>
-              <dd v-for="u in sel.office" :key="u.id" class="ml-6 flex items-center gap-2"><span class="size-2 rounded-full" :class="palette[u.color].dot" />{{ u.name }}</dd>
-              <dd v-if="!sel.office.length" class="ml-6 text-red-600 dark:text-red-400">Nessuno!</dd>
+              <dd v-for="u in sel.office" :key="u.id" class="ml-6 flex items-center gap-2"><span class="size-2 rounded-full" :class="palette[u.color].dot" />{{ u.name }}<span v-if="teams.length > 1" class="text-xs text-gray-500 dark:text-gray-400">· {{ teamLabel(u.team) }}</span></dd>
+              <dd v-for="t in sel.uncovered" :key="t" class="ml-6 text-red-600 dark:text-red-400">Nessuno del team {{ teamLabel(t) }}!</dd>
             </div>
             <div v-if="sel.smart.length">
               <dt class="font-medium text-gray-700 dark:text-gray-300">🏠 Smart ({{ sel.smart.length }})</dt>

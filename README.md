@@ -1,9 +1,10 @@
 # Presenze Ufficio
 
-Team calendar for coordinating smart-working days so that at least one person is always in the office.
+Team calendar for coordinating smart-working days so that at least one person per team is always in the office.
 
 - Default status for every weekday is **office**. Users mark **smart** or **absent**.
-- **Smart** is refused when you would be the last person left in the office, or when you have already used 10 smart days that month (both checked atomically in SQL).
+- Everyone declares their own team (or joins an existing one by name, case-insensitive). No admin, no teams table: a team exists while someone has its name.
+- **Smart** is refused when you would be the last person of your team left in the office, or when you have already used 10 smart days that month (both checked atomically in SQL).
 - Each user picks a color (cyan, magenta, yellow). Dark mode by default, with a toggle.
 - Desktop: month grid with chips and a side panel. Mobile: Google-Calendar-style month grid with dots and a day agenda below.
 
@@ -40,7 +41,7 @@ The same `handle` function serves production (Vercel), dev (Vite middleware) and
 
 | Table      | Purpose |
 |------------|---------|
-| `users`    | email, name, scrypt password hash, color |
+| `users`    | email, name, scrypt password hash, color, team (`''` = no team, `COLLATE NOCASE`) |
 | `sessions` | `sid` cookie token → user, 30-day expiry |
 | `presence` | `(user_id, day, status)`; status is `smart` or `off`. **No row = in office.** |
 
@@ -54,7 +55,7 @@ Tables are created on the first request. Columns added later are applied with `A
 | `POST /api/login` | `{ email, password }`, sets the session cookie |
 | `POST /api/logout` | |
 | `GET /api/me` | current user |
-| `PUT /api/me` | `{ color }` |
+| `PUT /api/me` | `{ color?, team? }` |
 | `GET /api/presence?from=YYYY-MM-DD&to=YYYY-MM-DD` | `{ users, entries, maxSmart }` |
 | `PUT /api/presence` | `{ day, status: "office" \| "smart" \| "off" }`, weekdays only; returns 409 with `error` when a rule refuses it |
 

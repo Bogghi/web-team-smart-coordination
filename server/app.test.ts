@@ -58,6 +58,24 @@ test("user color: default cyan, changeable, validated", async () => {
   expect((await call("PUT", "/api/me", { color: "red" }, a)).status).toBe(400);
 });
 
+test("at least one person per team stays in office", async () => {
+  useDb(createClient({ url: ":memory:" }));
+  const [c, d, e, f] = await Promise.all(["carla", "dario", "elena", "fabio"].map(signup));
+  for (const [cookie, team] of [[c, "Web"], [d, " Web "], [e, "Mobile"], [f, "mobile"]] as const) // trimmed, case-insensitive
+    expect((await call("PUT", "/api/me", { team }, cookie)).status).toBe(200);
+  const day = "2026-10-19";
+  const smart = (cookie: string) => call("PUT", "/api/presence", { day, status: "smart" }, cookie).then((r) => r.status);
+
+  expect(await smart(c)).toBe(200);
+  expect(await smart(d)).toBe(409); // last of Web, even though Mobile is all in office
+  expect(await smart(e)).toBe(200);
+  expect(await smart(f)).toBe(409);
+  expect((await call("PUT", "/api/me", { team: "Mobile" }, d)).status).toBe(200); // join the other team
+  expect(await smart(d)).toBe(200); // fabio covers Mobile
+  expect(await smart(f)).toBe(409);
+  expect((await call("PUT", "/api/me", { team: "x".repeat(41) }, d)).status).toBe(400);
+});
+
 test("color column is added to a pre-existing users table", async () => {
   const old = createClient({ url: ":memory:" });
   await old.execute("CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT UNIQUE NOT NULL, name TEXT NOT NULL, pw TEXT NOT NULL)");
@@ -68,4 +86,5 @@ test("color column is added to a pre-existing users table", async () => {
   useDb(old);
   expect((await call("GET", "/api/me")).status).toBe(401);
   expect((await old.execute("SELECT color FROM users")).rows[0]!.color).toBe("cyan");
+  expect((await old.execute("SELECT team FROM users")).rows[0]!.team).toBe("");
 });

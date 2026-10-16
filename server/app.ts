@@ -11,6 +11,10 @@ export const useDb = (c: Client) => { db = c; ready = undefined; };
 
 export const COLORS = ["cyan", "magenta", "yellow"];
 
+// Columns added after launch: ALTER is the only way to reach existing DBs. SQLite has no ADD COLUMN IF NOT EXISTS.
+const addColumn = (def: string) => db.execute(`ALTER TABLE users ADD COLUMN ${def}`)
+  .catch((e) => { if (!String(e).includes("duplicate column")) throw e; });
+
 let ready: Promise<unknown> | undefined;
 const init = () => (ready ??= db.batch([
   `CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY, email TEXT UNIQUE NOT NULL, name TEXT NOT NULL, pw TEXT NOT NULL)`,
@@ -18,10 +22,10 @@ const init = () => (ready ??= db.batch([
   // No row = in office (default). Only deviations are stored.
   `CREATE TABLE IF NOT EXISTS presence (user_id INTEGER NOT NULL REFERENCES users(id), day TEXT NOT NULL,
      status TEXT NOT NULL CHECK (status IN ('smart','off')), PRIMARY KEY (user_id, day))`,
-], "write").then(() =>
-  // Added after launch: ALTER is the only way to reach existing DBs. SQLite has no ADD COLUMN IF NOT EXISTS.
-  db.execute(`ALTER TABLE users ADD COLUMN color TEXT NOT NULL DEFAULT 'cyan' CHECK (color IN (${COLORS.map((c) => `'${c}'`)}))`)
-    .catch((e) => { if (!String(e).includes("duplicate column")) throw e; })));
+], "write")
+  .then(() => addColumn(`color TEXT NOT NULL DEFAULT 'cyan' CHECK (color IN (${COLORS.map((c) => `'${c}'`)}))`))
+  // Self-declared, no teams table: a team exists while someone has its name. '' = no team (also a group).
+  .then(() => addColumn(`team TEXT NOT NULL DEFAULT '' COLLATE NOCASE`)));
 
 const json = (data: unknown, status = 200, headers: Record<string, string> = {}) =>
   new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json", ...headers } });
@@ -65,7 +69,7 @@ const smartUsedInMonth = `(SELECT COUNT(*) FROM presence WHERE user_id = ?1 AND 
 
 /**
  * Sets a user's status for a day; returns an error message or null.
- * Smart is refused if nobody else would be in the office or the monthly limit is reached.
+ * Smart is refused if nobody else from the user's team would be in the office or the monthly limit is reached.
  */
 export async function setPresence(userId: number, day: string, status: string): Promise<string | null> {
   if (status === "office") {
@@ -74,7 +78,7 @@ export async function setPresence(userId: number, day: string, status: string): 
   }
   // Single statement => check and write are atomic, no race between two people booking the last slot.
   const allowed = status === "smart"
-    ? `(SELECT COUNT(*) FROM users u WHERE u.id != ?1 AND NOT EXISTS
+    ? `(SELECT COUNT(*) FROM users u WHERE u.id != ?1 AND u.team = (SELECT team FROM users WHERE id = ?1) AND NOT EXISTS
          (SELECT 1 FROM presence p WHERE p.user_id = u.id AND p.day = ?2)) >= 1
        AND ${smartUsedInMonth} < ${MAX_SMART_PER_MONTH}`
     : "1";
@@ -87,7 +91,7 @@ export async function setPresence(userId: number, day: string, status: string): 
   const used = await db.execute({ sql: `SELECT ${smartUsedInMonth} AS n`, args: [userId, day] });
   return Number(used.rows[0]!.n) >= MAX_SMART_PER_MONTH
     ? `Hai già usato tutti i ${MAX_SMART_PER_MONTH} giorni di smart del mese`
-    : "Giorno non prenotabile: saresti l'ultimo in ufficio";
+    : "Giorno non prenotabile: saresti l'ultimo del tuo team in ufficio";
 }
 
 export async function handle(req: Request): Promise<Response> {
@@ -127,8 +131,13 @@ export async function handle(req: Request): Promise<Response> {
   if (route === "GET /api/me") return json({ id: user.id, email: user.email, name: user.name });
 
   if (route === "PUT /api/me") {
-    if (!COLORS.includes(body.color)) return err("Colore non valido");
-    await db.execute({ sql: "UPDATE users SET color = ? WHERE id = ?", args: [body.color, user.id] });
+    if (body.color !== undefined && !COLORS.includes(body.color)) return err("Colore non valido");
+    const team = body.team === undefined ? null : String(body.team).trim();
+    if (team && team.length > 40) return err("Nome team troppo lungo");
+    await db.execute({
+      sql: "UPDATE users SET color = coalesce(?, color), team = coalesce(?, team) WHERE id = ?",
+      args: [body.color ?? null, team, user.id],
+    });
     return json({ ok: true });
   }
 
@@ -140,7 +149,7 @@ export async function handle(req: Request): Promise<Response> {
   if (route === "GET /api/presence") {
     const from = url.searchParams.get("from") ?? "", to = url.searchParams.get("to") ?? "";
     const [users, entries] = await db.batch([
-      "SELECT id, name, color FROM users ORDER BY name",
+      "SELECT id, name, color, team FROM users ORDER BY name",
       { sql: "SELECT user_id, day, status FROM presence WHERE day BETWEEN ? AND ?", args: [from, to] },
     ], "read");
     return json({ users: users!.rows, entries: entries!.rows, maxSmart: MAX_SMART_PER_MONTH });
