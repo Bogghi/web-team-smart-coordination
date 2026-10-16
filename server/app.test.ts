@@ -34,3 +34,17 @@ test("auth", async () => {
   const me = await (await call("GET", "/api/me", undefined, r.headers.get("set-cookie")!.split(";")[0])).json();
   expect(me.name).toBe("anna");
 });
+
+test("max 10 smart days per month", async () => {
+  const a = (await call("POST", "/api/login", { email: "anna@team.it", password: "password1" })).headers.get("set-cookie")!.split(";")[0]!;
+  const nov = ["02", "03", "04", "05", "06", "09", "10", "11", "12", "13", "16"].map((d) => `2026-11-${d}`);
+  for (const day of nov.slice(0, 10)) expect((await call("PUT", "/api/presence", { day, status: "smart" }, a)).status).toBe(200);
+
+  const r = await call("PUT", "/api/presence", { day: nov[10], status: "smart" }, a);
+  expect(r.status).toBe(409);
+  expect((await r.json()).error).toContain("10 giorni");
+  expect((await call("PUT", "/api/presence", { day: nov[9], status: "smart" }, a)).status).toBe(200);           // re-saving a booked day is fine
+  expect((await call("PUT", "/api/presence", { day: "2026-12-01", status: "smart" }, a)).status).toBe(200);     // new month, new quota
+  expect((await call("PUT", "/api/presence", { day: nov[0], status: "office" }, a)).status).toBe(200);
+  expect((await call("PUT", "/api/presence", { day: nov[10], status: "smart" }, a)).status).toBe(200);         // freed a slot
+});

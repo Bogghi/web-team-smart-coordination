@@ -53,23 +53,36 @@ const isWeekday = (day: string) => {
   return !isNaN(+d) && d.toISOString().slice(0, 10) === day && d.getUTCDay() % 6 !== 0;
 };
 
-/** Sets a user's status for a day. Smart is refused if nobody else would be in the office. */
-export async function setPresence(userId: number, day: string, status: string) {
+export const MAX_SMART_PER_MONTH = 10;
+// Other smart days of the same user in the same calendar month as ?2.
+const smartUsedInMonth = `(SELECT COUNT(*) FROM presence WHERE user_id = ?1 AND status = 'smart'
+  AND substr(day, 1, 7) = substr(?2, 1, 7) AND day != ?2)`;
+
+/**
+ * Sets a user's status for a day; returns an error message or null.
+ * Smart is refused if nobody else would be in the office or the monthly limit is reached.
+ */
+export async function setPresence(userId: number, day: string, status: string): Promise<string | null> {
   if (status === "office") {
     await db.execute({ sql: "DELETE FROM presence WHERE user_id = ? AND day = ?", args: [userId, day] });
-    return true;
+    return null;
   }
   // Single statement => check and write are atomic, no race between two people booking the last slot.
-  const othersInOffice = status === "smart"
+  const allowed = status === "smart"
     ? `(SELECT COUNT(*) FROM users u WHERE u.id != ?1 AND NOT EXISTS
-         (SELECT 1 FROM presence p WHERE p.user_id = u.id AND p.day = ?2)) >= 1`
+         (SELECT 1 FROM presence p WHERE p.user_id = u.id AND p.day = ?2)) >= 1
+       AND ${smartUsedInMonth} < ${MAX_SMART_PER_MONTH}`
     : "1";
   const r = await db.execute({
-    sql: `INSERT INTO presence (user_id, day, status) SELECT ?1, ?2, ?3 WHERE ${othersInOffice}
+    sql: `INSERT INTO presence (user_id, day, status) SELECT ?1, ?2, ?3 WHERE ${allowed}
           ON CONFLICT (user_id, day) DO UPDATE SET status = excluded.status`,
     args: [userId, day, status],
   });
-  return r.rowsAffected > 0;
+  if (r.rowsAffected > 0) return null;
+  const used = await db.execute({ sql: `SELECT ${smartUsedInMonth} AS n`, args: [userId, day] });
+  return Number(used.rows[0]!.n) >= MAX_SMART_PER_MONTH
+    ? `Hai già usato tutti i ${MAX_SMART_PER_MONTH} giorni di smart del mese`
+    : "Giorno non prenotabile: saresti l'ultimo in ufficio";
 }
 
 export async function handle(req: Request): Promise<Response> {
@@ -119,15 +132,15 @@ export async function handle(req: Request): Promise<Response> {
       "SELECT id, name FROM users ORDER BY name",
       { sql: "SELECT user_id, day, status FROM presence WHERE day BETWEEN ? AND ?", args: [from, to] },
     ], "read");
-    return json({ users: users!.rows, entries: entries!.rows });
+    return json({ users: users!.rows, entries: entries!.rows, maxSmart: MAX_SMART_PER_MONTH });
   }
 
   if (route === "PUT /api/presence") {
     const day = String(body.day ?? ""), status = String(body.status ?? "");
     if (!isWeekday(day)) return err("Giorno non valido (solo lun-ven)");
     if (!["office", "smart", "off"].includes(status)) return err("Stato non valido");
-    if (!(await setPresence(user.id, day, status)))
-      return err("Giorno non prenotabile: saresti l'ultimo in ufficio", 409);
+    const refused = await setPresence(user.id, day, status);
+    if (refused) return err(refused, 409);
     return json({ ok: true });
   }
 

@@ -15,6 +15,7 @@ const selected = ref(today);
 const users = ref<{ id: number; name: string }[]>([]);
 const entries = ref<{ user_id: number; day: string; status: Status }[]>([]);
 const error = ref("");
+const maxSmart = ref(10); // overwritten by the server's limit on load
 
 const monthLabel = computed(() => month.value.toLocaleDateString("it-IT", { month: "long", year: "numeric" }));
 const weekdays = ["Lun", "Mar", "Mer", "Gio", "Ven", "Sab", "Dom"];
@@ -34,6 +35,7 @@ async function load() {
   const r = await api(`presence?from=${from}&to=${to}`);
   users.value = r.users;
   entries.value = r.entries;
+  maxSmart.value = r.maxSmart;
 }
 watch(month, load, { immediate: true });
 
@@ -55,6 +57,14 @@ function info(day: string) {
   };
 }
 const sel = computed(() => info(selected.value));
+
+// The loaded range always covers the whole viewed month, which contains the selected day.
+const smartLeft = computed(() => {
+  const ym = selected.value.slice(0, 7);
+  const used = entries.value.filter((e) => e.user_id === props.me.id && e.status === "smart" && e.day.startsWith(ym)).length;
+  return maxSmart.value - used;
+});
+const quotaReached = computed(() => smartLeft.value <= 0 && sel.value.mine !== "smart");
 
 async function setStatus(status: Status) {
   error.value = "";
@@ -138,19 +148,35 @@ const statusBtn: Record<Status, { label: string; cls: string }> = {
 
       <!-- Day detail: below on mobile, side panel on desktop -->
       <aside class="flex-1 overflow-y-auto border-t border-gray-200 bg-gray-50 p-4 lg:w-80 lg:flex-none lg:border-l lg:border-t-0">
+        <!-- Monthly smart quota -->
+        <div class="mb-4 rounded-lg border px-3 py-2 text-sm" :class="
+          smartLeft <= 0 ? 'border-red-200 bg-red-50 text-red-800'
+          : smartLeft <= 2 ? 'border-amber-200 bg-amber-50 text-amber-800'
+          : 'border-brand-100 bg-white text-brand-800'">
+          <div class="flex items-baseline justify-between">
+            <span>Smart rimasti a <span class="capitalize">{{ new Date(selected + "T00:00").toLocaleDateString("it-IT", { month: "long" }) }}</span></span>
+            <strong class="text-lg">{{ Math.max(smartLeft, 0) }}/{{ maxSmart }}</strong>
+          </div>
+          <p v-if="smartLeft === 2" role="status">⚠️ Attenzione: ti restano solo 2 giorni di smart.</p>
+          <p v-else-if="smartLeft === 1" role="status">⚠️ Attenzione: ti resta un solo giorno di smart!</p>
+          <p v-else-if="smartLeft <= 0" role="status">Hai esaurito i giorni di smart del mese.</p>
+        </div>
+
         <h2 class="text-lg font-semibold capitalize">
           {{ new Date(selected + "T00:00").toLocaleDateString("it-IT", { weekday: "long", day: "numeric", month: "long" }) }}
         </h2>
 
         <p v-if="isWeekend(selected)" class="mt-2 text-sm text-gray-500">Weekend, ufficio chiuso.</p>
         <template v-else>
-          <p class="mt-1 text-sm" :class="sel.canSmart ? 'text-brand-700' : 'text-red-600'">
-            {{ sel.canSmart ? "✓ Prenotabile in smart" : "✗ Non prenotabile in smart: resteresti l'unico in ufficio" }}
+          <p class="mt-1 text-sm" :class="sel.canSmart && !quotaReached ? 'text-brand-700' : 'text-red-600'">
+            {{ !sel.canSmart ? "✗ Non prenotabile in smart: resteresti l'unico in ufficio"
+              : quotaReached ? "✗ Non prenotabile in smart: giorni del mese esauriti"
+              : "✓ Prenotabile in smart" }}
           </p>
 
           <div class="mt-4 grid grid-cols-3 gap-2">
             <button v-for="(b, s) in statusBtn" :key="s" @click="setStatus(s)"
-              :disabled="s === 'smart' && !sel.canSmart"
+              :disabled="s === 'smart' && (!sel.canSmart || quotaReached)"
               class="rounded-lg border py-2 text-sm font-medium disabled:cursor-not-allowed disabled:opacity-40"
               :class="sel.mine === s ? b.cls : 'border-gray-300 bg-white hover:bg-gray-100'">
               {{ b.label }}
