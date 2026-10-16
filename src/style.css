@@ -14,3 +14,7 @@
   --color-brand-900: #003a1c;
   --color-brand-950: #002110;
 }
+
+/* Dark mode is a class on <html> (set in index.html, toggled by ThemeToggle.vue). */
+@custom-variant dark (&:where(.dark, .dark *));
+html.dark { color-scheme: dark; }

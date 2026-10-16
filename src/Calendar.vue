@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, watch } from "vue";
 import { api } from "./api";
+import ThemeToggle from "./ThemeToggle.vue";
 
 type Status = "office" | "smart" | "off";
 type Color = "cyan" | "magenta" | "yellow";
@@ -92,9 +93,9 @@ function pick(d: Date) {
 
 // Full class strings so Tailwind can see them. Filled = smart, outlined = absent.
 const palette: Record<Color, { label: string; dot: string; ring: string; chip: string }> = {
-  cyan: { label: "Ciano", dot: "bg-cyan-500", ring: "ring-cyan-500", chip: "bg-cyan-100 text-cyan-900" },
-  magenta: { label: "Magenta", dot: "bg-fuchsia-500", ring: "ring-fuchsia-500", chip: "bg-fuchsia-100 text-fuchsia-900" },
-  yellow: { label: "Giallo", dot: "bg-yellow-400", ring: "ring-yellow-400", chip: "bg-yellow-100 text-yellow-900" },
+  cyan: { label: "Ciano", dot: "bg-cyan-500", ring: "ring-cyan-500", chip: "bg-cyan-100 dark:bg-cyan-500/25 text-cyan-900 dark:text-cyan-100" },
+  magenta: { label: "Magenta", dot: "bg-fuchsia-500", ring: "ring-fuchsia-500", chip: "bg-fuchsia-100 dark:bg-fuchsia-500/25 text-fuchsia-900 dark:text-fuchsia-100" },
+  yellow: { label: "Giallo", dot: "bg-yellow-400", ring: "ring-yellow-400", chip: "bg-yellow-100 dark:bg-yellow-500/25 text-yellow-900 dark:text-yellow-100" },
 };
 const myColor = computed(() => userOf(props.me.id).color);
 async function setColor(color: Color) {
@@ -112,30 +113,31 @@ const statusBtn: Record<Status, { label: string; cls: string }> = {
 <template>
   <div class="flex h-dvh flex-col">
     <!-- Header -->
-    <header class="flex items-center gap-2 border-b border-gray-200 bg-white px-3 py-2 sm:px-6">
-      <img src="/logo.svg" alt="Tecnocasa" class="h-8" />
-      <h1 class="mr-auto hidden font-semibold text-brand-800 sm:block">Presenze Ufficio</h1>
-      <button @click="goToday" class="rounded-full border border-gray-300 px-3 py-1 text-sm hover:bg-gray-100">Oggi</button>
-      <button @click="shift(-1)" aria-label="Mese precedente" class="rounded-full p-2 hover:bg-gray-100">‹</button>
-      <button @click="shift(1)" aria-label="Mese successivo" class="rounded-full p-2 hover:bg-gray-100">›</button>
-      <span class="min-w-32 text-lg capitalize sm:mr-4">{{ monthLabel }}</span>
-      <span class="ml-auto hidden text-sm text-gray-600 sm:inline">{{ me.name }}</span>
-      <button @click="$emit('logout')" class="rounded-full px-3 py-1 text-sm text-brand-700 hover:bg-brand-50">Esci</button>
+    <header class="flex items-center gap-1 sm:gap-2 border-b border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 px-3 py-2 sm:px-6">
+      <img src="/logo.svg" alt="Tecnocasa" class="h-8 dark:rounded-full dark:bg-white dark:p-1" />
+      <h1 class="mr-auto hidden font-semibold text-brand-800 dark:text-brand-200 sm:block">Presenze Ufficio</h1>
+      <button @click="goToday" class="rounded-full border border-gray-300 dark:border-gray-700 px-3 py-1 text-sm hover:bg-gray-100 dark:hover:bg-gray-800">Oggi</button>
+      <button @click="shift(-1)" aria-label="Mese precedente" class="rounded-full p-2 hover:bg-gray-100 dark:hover:bg-gray-800">‹</button>
+      <button @click="shift(1)" aria-label="Mese successivo" class="rounded-full p-2 hover:bg-gray-100 dark:hover:bg-gray-800">›</button>
+      <span class="text-lg capitalize sm:mr-4 sm:min-w-32">{{ monthLabel }}</span>
+      <span class="ml-auto hidden text-sm text-gray-600 dark:text-gray-400 sm:inline">{{ me.name }}</span>
+      <ThemeToggle />
+      <button @click="$emit('logout')" class="rounded-full px-3 py-1 text-sm text-brand-700 dark:text-brand-300 hover:bg-brand-50 dark:hover:bg-brand-950">Esci</button>
     </header>
 
     <div class="flex min-h-0 flex-1 flex-col lg:flex-row">
       <!-- Month grid -->
-      <section class="flex flex-col bg-white lg:flex-1">
-        <div class="grid grid-cols-7 border-b border-gray-200 text-center text-xs font-medium text-gray-500">
+      <section class="flex flex-col bg-white dark:bg-gray-900 lg:flex-1">
+        <div class="grid grid-cols-7 border-b border-gray-200 dark:border-gray-800 text-center text-xs font-medium text-gray-500 dark:text-gray-400">
           <div v-for="w in weekdays" :key="w" class="py-2">{{ w }}</div>
         </div>
         <div class="grid flex-1 grid-cols-7 auto-rows-fr">
           <button v-for="d in days" :key="iso(d)" @click="pick(d)"
-            class="flex min-h-14 flex-col items-center gap-0.5 border-b border-r border-gray-100 p-1 text-left sm:items-stretch lg:min-h-24"
+            class="flex min-h-14 flex-col items-center gap-0.5 border-b border-r border-gray-100 dark:border-gray-800 p-1 text-left sm:items-stretch lg:min-h-24"
             :class="[
-              d.getMonth() !== month.getMonth() && 'text-gray-400',
-              isWeekend(iso(d)) && 'bg-gray-50',
-              selected === iso(d) && 'bg-brand-50 ring-2 ring-inset ring-brand-600',
+              d.getMonth() !== month.getMonth() && 'text-gray-400 dark:text-gray-500',
+              isWeekend(iso(d)) && 'bg-gray-50 dark:bg-gray-950',
+              selected === iso(d) && 'bg-brand-50 dark:bg-brand-950 ring-2 ring-inset ring-brand-600',
             ]">
             <span class="grid size-7 place-items-center rounded-full text-sm sm:self-start"
               :class="iso(d) === today && 'bg-brand-600 font-semibold text-white'">{{ d.getDate() }}</span>
@@ -149,11 +151,11 @@ const statusBtn: Record<Status, { label: string; cls: string }> = {
               <!-- Desktop: chips -->
               <div class="hidden space-y-0.5 text-xs sm:block">
                 <div class="truncate rounded px-1.5 py-0.5"
-                  :class="info(iso(d)).office.length ? 'bg-brand-100 text-brand-800' : 'bg-red-100 text-red-700'">
+                  :class="info(iso(d)).office.length ? 'bg-brand-100 dark:bg-brand-900 text-brand-800 dark:text-brand-200' : 'bg-red-100 dark:bg-red-950 text-red-700 dark:text-red-300'">
                   🏢 {{ info(iso(d)).office.length }} in ufficio
                 </div>
                 <div v-for="u in info(iso(d)).smart" :key="u.id" class="truncate rounded px-1.5 py-0.5" :class="palette[u.color].chip">🏠 {{ u.name }}</div>
-                <div v-for="u in info(iso(d)).off" :key="u.id" class="truncate rounded bg-white px-1.5 py-0.5 text-gray-700 ring-1 ring-inset" :class="palette[u.color].ring">✈️ {{ u.name }}</div>
+                <div v-for="u in info(iso(d)).off" :key="u.id" class="truncate rounded bg-white dark:bg-gray-900 px-1.5 py-0.5 text-gray-700 dark:text-gray-300 ring-1 ring-inset" :class="palette[u.color].ring">✈️ {{ u.name }}</div>
               </div>
             </template>
           </button>
@@ -161,12 +163,12 @@ const statusBtn: Record<Status, { label: string; cls: string }> = {
       </section>
 
       <!-- Day detail: below on mobile, side panel on desktop -->
-      <aside class="flex-1 overflow-y-auto border-t border-gray-200 bg-gray-50 p-4 lg:w-80 lg:flex-none lg:border-l lg:border-t-0">
+      <aside class="flex-1 overflow-y-auto border-t border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-950 p-4 lg:w-80 lg:flex-none lg:border-l lg:border-t-0">
         <!-- Monthly smart quota -->
         <div class="mb-4 rounded-lg border px-3 py-2 text-sm" :class="
-          smartLeft <= 0 ? 'border-red-200 bg-red-50 text-red-800'
-          : smartLeft <= 2 ? 'border-amber-200 bg-amber-50 text-amber-800'
-          : 'border-brand-100 bg-white text-brand-800'">
+          smartLeft <= 0 ? 'border-red-200 dark:border-red-900 bg-red-50 dark:bg-red-950 text-red-800 dark:text-red-200'
+          : smartLeft <= 2 ? 'border-amber-200 dark:border-amber-900 bg-amber-50 dark:bg-amber-950 text-amber-800 dark:text-amber-200'
+          : 'border-brand-100 dark:border-brand-900 bg-white dark:bg-gray-900 text-brand-800 dark:text-brand-200'">
           <div class="flex items-baseline justify-between">
             <span>Smart rimasti a <span class="capitalize">{{ new Date(selected + "T00:00").toLocaleDateString("it-IT", { month: "long" }) }}</span></span>
             <strong class="text-lg">{{ Math.max(smartLeft, 0) }}/{{ maxSmart }}</strong>
@@ -177,20 +179,20 @@ const statusBtn: Record<Status, { label: string; cls: string }> = {
         </div>
 
         <!-- Own color -->
-        <div class="mb-4 flex items-center gap-2 text-sm text-gray-700" role="radiogroup" aria-label="Il tuo colore">
+        <div class="mb-4 flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300" role="radiogroup" aria-label="Il tuo colore">
           <span class="mr-auto">Il tuo colore</span>
           <button v-for="(c, key) in palette" :key="key" @click="setColor(key)" role="radio" :aria-checked="myColor === key"
             :title="c.label" :aria-label="c.label"
-            class="size-7 rounded-full ring-offset-2 ring-offset-gray-50" :class="[c.dot, myColor === key ? 'ring-2 ring-gray-800' : 'opacity-60 hover:opacity-100']" />
+            class="size-7 rounded-full ring-offset-2 ring-offset-gray-50 dark:ring-offset-gray-950" :class="[c.dot, myColor === key ? 'ring-2 ring-gray-800 dark:ring-gray-100' : 'opacity-60 hover:opacity-100']" />
         </div>
 
         <h2 class="text-lg font-semibold capitalize">
           {{ new Date(selected + "T00:00").toLocaleDateString("it-IT", { weekday: "long", day: "numeric", month: "long" }) }}
         </h2>
 
-        <p v-if="isWeekend(selected)" class="mt-2 text-sm text-gray-500">Weekend, ufficio chiuso.</p>
+        <p v-if="isWeekend(selected)" class="mt-2 text-sm text-gray-500 dark:text-gray-400">Weekend, ufficio chiuso.</p>
         <template v-else>
-          <p class="mt-1 text-sm" :class="sel.canSmart && !quotaReached ? 'text-brand-700' : 'text-red-600'">
+          <p class="mt-1 text-sm" :class="sel.canSmart && !quotaReached ? 'text-brand-700 dark:text-brand-300' : 'text-red-600 dark:text-red-400'">
             {{ !sel.canSmart ? "✗ Non prenotabile in smart: resteresti l'unico in ufficio"
               : quotaReached ? "✗ Non prenotabile in smart: giorni del mese esauriti"
               : "✓ Prenotabile in smart" }}
@@ -200,24 +202,24 @@ const statusBtn: Record<Status, { label: string; cls: string }> = {
             <button v-for="(b, s) in statusBtn" :key="s" @click="setStatus(s)"
               :disabled="s === 'smart' && (!sel.canSmart || quotaReached)"
               class="rounded-lg border py-2 text-sm font-medium disabled:cursor-not-allowed disabled:opacity-40"
-              :class="sel.mine === s ? b.cls : 'border-gray-300 bg-white hover:bg-gray-100'">
+              :class="sel.mine === s ? b.cls : 'border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-900 hover:bg-gray-100 dark:hover:bg-gray-800'">
               {{ b.label }}
             </button>
           </div>
-          <p v-if="error" role="alert" class="mt-2 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{{ error }}</p>
+          <p v-if="error" role="alert" class="mt-2 rounded-lg bg-red-50 dark:bg-red-950 px-3 py-2 text-sm text-red-700 dark:text-red-300">{{ error }}</p>
 
           <dl class="mt-6 space-y-4 text-sm">
             <div>
-              <dt class="font-medium text-brand-700">🏢 In ufficio ({{ sel.office.length }})</dt>
+              <dt class="font-medium text-brand-700 dark:text-brand-300">🏢 In ufficio ({{ sel.office.length }})</dt>
               <dd v-for="u in sel.office" :key="u.id" class="ml-6 flex items-center gap-2"><span class="size-2 rounded-full" :class="palette[u.color].dot" />{{ u.name }}</dd>
-              <dd v-if="!sel.office.length" class="ml-6 text-red-600">Nessuno!</dd>
+              <dd v-if="!sel.office.length" class="ml-6 text-red-600 dark:text-red-400">Nessuno!</dd>
             </div>
             <div v-if="sel.smart.length">
-              <dt class="font-medium text-gray-700">🏠 Smart ({{ sel.smart.length }})</dt>
+              <dt class="font-medium text-gray-700 dark:text-gray-300">🏠 Smart ({{ sel.smart.length }})</dt>
               <dd v-for="u in sel.smart" :key="u.id" class="ml-6 flex items-center gap-2"><span class="size-2 rounded-full" :class="palette[u.color].dot" />{{ u.name }}</dd>
             </div>
             <div v-if="sel.off.length">
-              <dt class="font-medium text-gray-600">✈️ Assenti ({{ sel.off.length }})</dt>
+              <dt class="font-medium text-gray-600 dark:text-gray-400">✈️ Assenti ({{ sel.off.length }})</dt>
               <dd v-for="u in sel.off" :key="u.id" class="ml-6 flex items-center gap-2"><span class="size-2 rounded-full ring-1 ring-inset" :class="palette[u.color].ring" />{{ u.name }}</dd>
             </div>
           </dl>

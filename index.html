@@ -6,8 +6,13 @@
     <meta name="theme-color" content="#007638" />
     <link rel="icon" href="/logo.svg" />
     <title>Presenze Ufficio</title>
+    <script>
+      // Before first paint to avoid a light flash. Dark unless the user picked light.
+      try { var t = localStorage.getItem("theme"); } catch (e) {}
+      if (t !== "light") document.documentElement.classList.add("dark");
+    </script>
   </head>
-  <body class="bg-gray-50 text-gray-900 antialiased">
+  <body class="bg-gray-50 dark:bg-gray-950 text-gray-900 dark:text-gray-100 antialiased">
     <div id="app"></div>
     <script type="module" src="/src/main.ts"></script>
   </body>
