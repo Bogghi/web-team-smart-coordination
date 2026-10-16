@@ -1,0 +1,16 @@
+@import "tailwindcss";
+
+/* Tecnocasa palette, built around #007638 (brand-600). */
+@theme {
+  --color-brand-50: #e8f5ee;
+  --color-brand-100: #c5e6d2;
+  --color-brand-200: #93d1ad;
+  --color-brand-300: #5bb782;
+  --color-brand-400: #26995a;
+  --color-brand-500: #008842;
+  --color-brand-600: #007638;
+  --color-brand-700: #005f2d;
+  --color-brand-800: #004b24;
+  --color-brand-900: #003a1c;
+  --color-brand-950: #002110;
+}

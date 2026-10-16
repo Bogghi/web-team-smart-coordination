@@ -1,0 +1,36 @@
+import { test, expect } from "bun:test";
+import { createClient } from "@libsql/client";
+import { handle, useDb } from "./app";
+
+useDb(createClient({ url: ":memory:" }));
+
+const call = (method: string, path: string, body?: object, cookie = "") =>
+  handle(new Request("http://x" + path, { method, headers: { cookie }, body: body && JSON.stringify(body) }));
+
+async function signup(name: string) {
+  const r = await call("POST", "/api/register", { email: `${name}@team.it`, name, password: "password1" });
+  expect(r.status).toBe(200);
+  return r.headers.get("set-cookie")!.split(";")[0]!;
+}
+
+test("smart booking keeps at least one person in office", async () => {
+  const a = await signup("anna"), b = await signup("bruno");
+  const day = "2026-10-19"; // Monday
+
+  expect((await call("PUT", "/api/presence", { day, status: "smart" }, a)).status).toBe(200);
+  expect((await call("PUT", "/api/presence", { day, status: "smart" }, b)).status).toBe(409); // bruno is last
+  expect((await call("PUT", "/api/presence", { day, status: "off" }, b)).status).toBe(200);   // absence always allowed
+  expect((await call("PUT", "/api/presence", { day, status: "office" }, a)).status).toBe(200);
+  expect((await call("PUT", "/api/presence", { day: "2026-10-18", status: "smart" }, a)).status).toBe(400); // Sunday
+
+  const res = await (await call("GET", `/api/presence?__path=presence&from=${day}&to=${day}`, undefined, a)).json();
+  expect(res.entries).toEqual([{ user_id: 2, day, status: "off" }]);
+});
+
+test("auth", async () => {
+  expect((await call("GET", "/api/me")).status).toBe(401);
+  expect((await call("POST", "/api/login", { email: "anna@team.it", password: "wrong" })).status).toBe(401);
+  const r = await call("POST", "/api/login", { email: "ANNA@team.it", password: "password1" });
+  const me = await (await call("GET", "/api/me", undefined, r.headers.get("set-cookie")!.split(";")[0])).json();
+  expect(me.name).toBe("anna");
+});
